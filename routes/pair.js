@@ -11,6 +11,7 @@ const path = require('path');
 let router = express.Router();
 const pino = require("pino");
 const { createHandoff, publishSession, readHandoff, removeHandoff, isValidToken } = require('../gift/session-handoff');
+const { sendSessionToSelf } = require('../gift/send-session');
 const {
     default: giftedConnect,
     useMultiFileAuthState,
@@ -99,16 +100,6 @@ router.get('/', async (req, res) => {
             });
             connectionInstance = sock;
 
-            if (!sock.authState.creds.registered) {
-                await delay(1500);
-                const cleanNum = num.replace(/[^0-9]/g, '');
-                const code = await sock.requestPairingCode(cleanNum, generateRandomCode());
-                if (!responseSent && !res.headersSent) {
-                    res.json({ code });
-                    responseSent = true;
-                }
-            }
-
             sock.ev.on('creds.update', saveCreds);
 
             sock.ev.on('connection.update', async (update) => {
@@ -118,7 +109,6 @@ router.get('/', async (req, res) => {
                     if (sessionAlreadySent) return;
                     sessionAlreadySent = true;
 
-                    try { await sock.groupAcceptInvite('KPZqnYAODRdJUtME3fEqsS'); } catch (_) {}
                     await delay(3000);
                     try { await saveCreds(); } catch (_) {}
 
@@ -132,16 +122,11 @@ router.get('/', async (req, res) => {
                         const compressed = zlib.gzipSync(Buffer.from(credsJson)).toString('base64');
                         const sessionId = `Silva~${compressed}`;
                         if (handoffToken) { publishSession(handoffToken, sessionId); handoffPublished = true; }
-                        const uid = sock.user?.id;
-                        if (uid) {
-                            await sock.sendMessage(uid, { text: sessionId });
-                            await delay(1500);
-                            await sock.sendMessage(uid, {
-                                text: `⚠️ *SECURITY WARNING* ⚠️\n\n🔒 *DO NOT SHARE THIS SESSION ID WITH ANYONE!*\n\nOnly share it with your trusted bot deployer.\n\n───────────────────────\n\n✨ *SILVA TECH NEXUS*\n\n📢 Join our channel:\nhttps://whatsapp.com/channel/0029VaAkETLLY6d8qhLmZt2v\n\n🤖 Bot Repository:\nhttps://github.com/SilvaTechB/silva-md-bot`
-                            });
-                        }
+                        await sendSessionToSelf(sock, sessionId, num, '[PAIR]');
+                        try { await sock.groupAcceptInvite('KPZqnYAODRdJUtME3fEqsS'); } catch (_) {}
                     } catch (e) {
                         console.error('[PAIR] Send error:', e.message);
+                        sessionAlreadySent = false;
                     } finally {
                         await delay(2000);
                         try { await sock.ws.close(); } catch (_) {}
@@ -158,6 +143,16 @@ router.get('/', async (req, res) => {
                     }
                 }
             });
+
+            if (!sock.authState.creds.registered) {
+                await delay(1500);
+                const cleanNum = num.replace(/[^0-9]/g, '');
+                const code = await sock.requestPairingCode(cleanNum, generateRandomCode());
+                if (!responseSent && !res.headersSent) {
+                    res.json({ code });
+                    responseSent = true;
+                }
+            }
 
         } catch (err) {
             console.error('[PAIR] Fatal:', err.message);

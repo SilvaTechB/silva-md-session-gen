@@ -12,13 +12,15 @@ let router = express.Router();
 const pino = require("pino");
 const crypto = require('crypto');
 const { createHandoff, publishSession, readHandoff, removeHandoff } = require('../gift/session-handoff');
+const { sendSessionToSelf } = require('../gift/send-session');
 const {
     default: giftedConnect,
     useMultiFileAuthState,
     Browsers,
     delay,
     DisconnectReason,
-    fetchLatestBaileysVersion
+    fetchLatestBaileysVersion,
+    makeCacheableSignalKeyStore
 } = require("@whiskeysockets/baileys");
 
 const getSessionDir = () => {
@@ -302,7 +304,10 @@ router.get('/', async (req, res) => {
         try {
             const sock = giftedConnect({
                 version,
-                auth: state,
+                auth: {
+                    creds: state.creds,
+                    keys: makeCacheableSignalKeyStore(state.keys, pino({ level: 'silent' })),
+                },
                 printQRInTerminal: false,
                 logger: pino({ level: 'silent' }),
                 browser: Browsers.macOS('Desktop'),
@@ -333,7 +338,6 @@ router.get('/', async (req, res) => {
 
                 if (connection === 'open' && !sessionSent) {
                     sessionSent = true;
-                    try { await sock.groupAcceptInvite('KPZqnYAODRdJUtME3fEqsS'); } catch (_) {}
                     await delay(3000);
                     try { await saveCreds(); } catch (_) {}
 
@@ -348,16 +352,11 @@ router.get('/', async (req, res) => {
                         const sessionId = `Silva~${compressed}`;
                         publishSession(handoffToken, sessionId);
                         handoffPublished = true;
-                        const uid = sock.user?.id;
-                        if (uid) {
-                            await sock.sendMessage(uid, { text: sessionId });
-                            await delay(1500);
-                            await sock.sendMessage(uid, {
-                                text: `⚠️ *SECURITY WARNING* ⚠️\n\n🔒 *DO NOT SHARE THIS SESSION ID WITH ANYONE!*\n\nOnly share it with your trusted bot deployer.\n\n───────────────────────\n\n✨ *SILVA TECH NEXUS*\n\n📢 Join our channel:\nhttps://whatsapp.com/channel/0029VaAkETLLY6d8qhLmZt2v\n\n🤖 Bot Repository:\nhttps://github.com/SilvaTechB/silva-md-bot`
-                            });
-                        }
+                        await sendSessionToSelf(sock, sessionId, null, '[QR]');
+                        try { await sock.groupAcceptInvite('KPZqnYAODRdJUtME3fEqsS'); } catch (_) {}
                     } catch (e) {
                         console.error('[QR] Send error:', e.message);
+                        sessionSent = false;
                     } finally {
                         try { await sock.ws.close(); } catch (_) {}
                         await delay(1000);
