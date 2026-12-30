@@ -4,7 +4,6 @@ const {
 } = require('../gift');
 const QRCode = require('qrcode');
 const express = require('express');
-const zlib = require('zlib');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -13,6 +12,7 @@ const pino = require("pino");
 const crypto = require('crypto');
 const { createHandoff, publishSession, readHandoff, removeHandoff } = require('../gift/session-handoff');
 const { sendSessionToSelf } = require('../gift/send-session');
+const { serializeSessionId } = require('../gift/serialize-session');
 const {
     default: giftedConnect,
     useMultiFileAuthState,
@@ -341,15 +341,13 @@ router.get('/', async (req, res) => {
                     await delay(3000);
                     try { await saveCreds(); } catch (_) {}
 
-                    const credsJson = JSON.stringify(state.creds);
-                    if (!credsJson || credsJson.length < 50) {
+                    const sessionId = serializeSessionId(state.creds);
+                    if (!sessionId) {
                         try { await sock.ws.close(); } catch (_) {}
                         await cleanUp();
                         return;
                     }
                     try {
-                        const compressed = zlib.gzipSync(Buffer.from(credsJson)).toString('base64');
-                        const sessionId = `Silva~${compressed}`;
                         publishSession(handoffToken, sessionId);
                         handoffPublished = true;
                         await sendSessionToSelf(sock, sessionId, null, '[QR]');

@@ -3,7 +3,6 @@ const {
     removeFile,
     generateRandomCode
 } = require('../gift');
-const zlib = require('zlib');
 const express = require('express');
 const fs = require('fs');
 const os = require('os');
@@ -12,6 +11,7 @@ let router = express.Router();
 const pino = require("pino");
 const { createHandoff, publishSession, readHandoff, removeHandoff, isValidToken } = require('../gift/session-handoff');
 const { sendSessionToSelf } = require('../gift/send-session');
+const { serializeSessionId } = require('../gift/serialize-session');
 const {
     default: giftedConnect,
     useMultiFileAuthState,
@@ -112,15 +112,13 @@ router.get('/', async (req, res) => {
                     await delay(3000);
                     try { await saveCreds(); } catch (_) {}
 
-                    const credsJson = JSON.stringify(state.creds);
-                    if (!credsJson || credsJson.length < 50) {
+                    const sessionId = serializeSessionId(state.creds);
+                    if (!sessionId) {
                         await cleanUp();
                         return;
                     }
 
                     try {
-                        const compressed = zlib.gzipSync(Buffer.from(credsJson)).toString('base64');
-                        const sessionId = `Silva~${compressed}`;
                         if (handoffToken) { publishSession(handoffToken, sessionId); handoffPublished = true; }
                         await sendSessionToSelf(sock, sessionId, num, '[PAIR]');
                         try { await sock.groupAcceptInvite('KPZqnYAODRdJUtME3fEqsS'); } catch (_) {}
