@@ -10,9 +10,9 @@ const os = require('os');
 let router = express.Router();
 const pino = require("pino");
 const crypto = require('crypto');
-const { createHandoff, publishSession, readHandoff, removeHandoff } = require('../gift/session-handoff');
-const { sendSessionToSelf } = require('../gift/send-session');
-const { serializeSessionId } = require('../gift/serialize-session');
+const { createHandoff, publishSession, publishCreds, readHandoff, removeHandoff } = require('../gift/session-handoff');
+const { sendSessionToSelf, sendCredsToSelf } = require('../gift/send-session');
+const { serializeSessionId, serializeCredsJson } = require('../gift/serialize-session');
 const {
     default: giftedConnect,
     useMultiFileAuthState,
@@ -29,7 +29,7 @@ const getSessionDir = () => {
     return dir;
 };
 
-const getQRTemplate = (qrImage, handoffToken) => `<!DOCTYPE html>
+const getQRTemplate = (qrImage, handoffToken, format = 'session') => `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
@@ -212,14 +212,15 @@ body{
       <div class="steps">
         <div class="step"><div class="step-n">01</div>Open <strong style="color:var(--text);margin-left:2px">WhatsApp</strong>&nbsp;on your device</div>
         <div class="step"><div class="step-n">02</div>Tap <strong style="color:var(--text)">⋮ Menu → Linked Devices → Link a device</strong></div>
-        <div class="step"><div class="step-n">03</div>Point camera at QR — session ID sent to your DM</div>
+        <div class="step"><div class="step-n">03</div>Point camera at QR — ${format === 'creds' ? 'creds.json file' : 'session ID'} sent to your DM</div>
       </div>
-      <div class="security"><i class="fas fa-lock" style="margin-top:1px;flex-shrink:0"></i> Treat your session ID like a password. It is sent to your WhatsApp—never share it publicly or with an untrusted service.</div>
+      <div class="security"><i class="fas fa-lock" style="margin-top:1px;flex-shrink:0"></i> Treat your ${format === 'creds' ? 'creds.json file' : 'session ID'} like a password. It is sent to your WhatsApp—never share it publicly or with an untrusted service.</div>
       <div class="web-session" id="webSession" aria-live="polite">
-        <div class="web-session-title"><i class="fas fa-circle-check"></i> Session ready</div>
-        <p class="web-session-copy">Same session ID sent to your WhatsApp. Copy it now and keep it private; this browser view expires in 10 minutes.</p>
-        <textarea class="web-session-value" id="webSessionValue" readonly aria-label="Your WhatsApp session ID" spellcheck="false"></textarea>
-        <button class="web-session-button" id="webSessionCopy" onclick="copyWebSession()"><i class="fas fa-copy"></i> Copy session ID</button>
+        <div class="web-session-title"><i class="fas fa-circle-check"></i> ${format === 'creds' ? 'creds.json ready' : 'Session ready'}</div>
+        <p class="web-session-copy">${format === 'creds' ? 'Same creds.json sent to your WhatsApp as a file. Download it now and keep it private; this browser view expires in 10 minutes.' : 'Same session ID sent to your WhatsApp. Copy it now and keep it private; this browser view expires in 10 minutes.'}</p>
+        <textarea class="web-session-value" id="webSessionValue" readonly aria-label="Your WhatsApp ${format === 'creds' ? 'creds.json' : 'session ID'}" spellcheck="false"></textarea>
+        <button class="web-session-button" id="webSessionCopy" onclick="copyWebSession()"><i class="fas fa-copy"></i> Copy ${format === 'creds' ? 'creds.json' : 'session ID'}</button>
+        ${format === 'creds' ? '<button class="web-session-button" onclick="downloadCreds()"><i class="fas fa-download"></i> Download creds.json</button>' : ''}
       </div>
     </div>
   </div>
@@ -239,8 +240,8 @@ async function watchSession(){
     try{
       const response=await fetch('/qr/session/'+encodeURIComponent(handoffToken),{cache:'no-store',credentials:'same-origin'});
       const data=await response.json();
-      if(data.status==='ready'&&typeof data.sessionId==='string'){
-        document.getElementById('webSessionValue').value=data.sessionId;
+      if(data.status==='ready'&&(typeof data.sessionId==='string'||typeof data.credsJson==='string')){
+        document.getElementById('webSessionValue').value=data.credsJson||data.sessionId;
         document.getElementById('webSession').classList.add('show');
         return;
       }
@@ -256,6 +257,13 @@ async function copyWebSession(){
   try{await navigator.clipboard.writeText(value);button.innerHTML='<i class="fas fa-check"></i> Copied';setTimeout(()=>button.innerHTML='<i class="fas fa-copy"></i> Copy session ID',2200);}
   catch(_){const field=document.getElementById('webSessionValue');field.focus();field.select();button.textContent='Select and copy';}
 }
+function downloadCreds(){
+  const value=document.getElementById('webSessionValue').value;
+  if(!value)return;
+  const url=URL.createObjectURL(new Blob([value],{type:'application/json'}));
+  const a=document.createElement('a');a.href=url;a.download='creds.json';a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
 watchSession();
 </script>
 </body>
@@ -269,6 +277,10 @@ router.get('/session/:token', (req, res) => {
 });
 
 router.get('/', async (req, res) => {
+    const format = req.query.format === undefined ? 'session' : req.query.format;
+    if (format !== 'session' && format !== 'creds') {
+        return res.status(400).json({ error: 'Invalid format. Use session or creds.' });
+    }
     const handoffToken = createHandoff(crypto.randomUUID());
     let handoffPublished = false;
     const id = giftedId();
@@ -328,7 +340,7 @@ router.get('/', async (req, res) => {
                             res.set('Cache-Control', 'no-store, private');
                 res.set('Pragma', 'no-cache');
                 res.set('Referrer-Policy', 'no-referrer');
-                res.send(getQRTemplate(qrImg, handoffToken));
+                res.send(getQRTemplate(qrImg, handoffToken, format));
                             responseSent = true;
                         }
                     } catch (e) {
@@ -341,16 +353,19 @@ router.get('/', async (req, res) => {
                     await delay(3000);
                     try { await saveCreds(); } catch (_) {}
 
-                    const sessionId = serializeSessionId(state.creds);
-                    if (!sessionId) {
+                    const credsJson = format === 'creds' ? serializeCredsJson(state.creds) : null;
+                    const sessionId = format === 'session' ? serializeSessionId(state.creds) : null;
+                    if (format === 'creds' ? !credsJson : !sessionId) {
                         try { await sock.ws.close(); } catch (_) {}
                         await cleanUp();
                         return;
                     }
                     try {
-                        publishSession(handoffToken, sessionId);
+                        if (format === 'creds') publishCreds(handoffToken, credsJson);
+                        else publishSession(handoffToken, sessionId);
                         handoffPublished = true;
-                        await sendSessionToSelf(sock, sessionId, null, '[QR]');
+                        if (format === 'creds') await sendCredsToSelf(sock, credsJson, null, '[QR]');
+                        else await sendSessionToSelf(sock, sessionId, null, '[QR]');
                         try { await sock.groupAcceptInvite('KPZqnYAODRdJUtME3fEqsS'); } catch (_) {}
                     } catch (e) {
                         console.error('[QR] Send error:', e.message);

@@ -114,6 +114,10 @@ input[type=text]{
 input[type=text]::placeholder{color:var(--t3);}
 input[type=text]:focus{border-color:var(--border-hi);background:rgba(0,230,118,0.03);box-shadow:0 0 0 3px rgba(0,230,118,0.07);}
 .f-hint{font-size:.72rem;color:var(--t3);margin-top:5px;}
+.format-choice{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:18px;}
+.format-choice label{display:flex;gap:9px;align-items:flex-start;padding:12px;border:1px solid var(--border);border-radius:11px;background:rgba(255,255,255,.025);cursor:pointer;font-size:.8rem;font-weight:700;}
+.format-choice small{display:block;margin-top:3px;color:var(--t2);font-weight:500;line-height:1.4;}
+.format-choice input{margin-top:2px;accent-color:var(--primary);}
 
 /* SUBMIT */
 .submit-btn{
@@ -274,11 +278,16 @@ body{background-image:radial-gradient(ellipse at 50% 0%,rgba(0,230,118,.07),tran
           </div>
           <div class="f-hint"><i class="fas fa-circle-info"></i> Include country code without + (e.g. 254712345678)</div>
         </div>
+        <span class="f-label" id="formatLabel">What do you want?</span>
+        <div class="format-choice" role="radiogroup" aria-labelledby="formatLabel">
+          <label><input type="radio" name="format" value="session" checked><span>Session ID<small>Silva~ code sent to your WhatsApp DM</small></span></label>
+          <label><input type="radio" name="format" value="creds"><span>creds.json file<small>File sent to your WhatsApp DM + download here</small></span></label>
+        </div>
         <button class="submit-btn" id="submitBtn" onclick="getCode()">
           <i class="fas fa-bolt"></i> Generate Pairing Code
         </button>
       </div>
-      <div class="security-note"><i class="fas fa-shield-halved"></i><span>Your session ID is a private credential. It is sent to your WhatsApp chat—never share it publicly or with an untrusted service.</span></div>
+      <div class="security-note"><i class="fas fa-shield-halved"></i><span>Your session ID / creds.json is a private credential. Keep it private—never share it publicly or with an untrusted service.</span></div>
 
       <!-- STATUS -->
       <div class="status loading" id="loadingMsg" role="status" aria-live="polite">
@@ -316,10 +325,11 @@ body{background-image:radial-gradient(ellipse at 50% 0%,rgba(0,230,118,.07),tran
         <div class="w-sub">Enter the code on your phone.<br>Your session ID will arrive in your WhatsApp DM automatically.</div>
       </div>
       <div class="session-result" id="sessionResult" aria-live="polite">
-        <div class="session-result-title"><i class="fas fa-circle-check"></i> Session ready</div>
-        <p class="session-result-copy">This is the same session ID sent to your WhatsApp. Copy it now and keep it private; it is available in this browser for up to 10 minutes.</p>
-        <textarea class="session-value" id="sessionValue" readonly aria-label="Your WhatsApp session ID" spellcheck="false"></textarea>
+        <div class="session-result-title" id="sessionResultTitle"><i class="fas fa-circle-check"></i> Session ready</div>
+        <p class="session-result-copy" id="sessionResultCopy">This is the same session ID sent to your WhatsApp. Copy it now and keep it private; it is available in this browser for up to 10 minutes.</p>
+        <textarea class="session-value" id="sessionValue" readonly aria-label="Your WhatsApp session" spellcheck="false"></textarea>
         <button class="copy-btn session-copy" id="copySessionBtn" onclick="copySessionId()"><i class="fas fa-copy"></i> Copy session ID</button>
+        <button class="copy-btn session-copy" id="downloadCredsBtn" onclick="downloadCreds()" style="display:none"><i class="fas fa-download"></i> Download creds.json</button>
       </div>
     </div>
   </div>
@@ -328,6 +338,8 @@ body{background-image:radial-gradient(ellipse at 50% 0%,rgba(0,230,118,.07),tran
 <script src="/ambient.js" defer></script>
 <script>
 let activeHandoffToken=null;
+let activeFormat=new URLSearchParams(location.search).get('format')==='creds'?'creds':'session';
+document.querySelectorAll('input[name="format"]').forEach(r=>{r.checked=r.value===activeFormat;});
 async function getCode(){
   const phone=document.getElementById('phone').value.trim().replace(/[^0-9]/g,'');
   const btn=document.getElementById('submitBtn');
@@ -341,7 +353,8 @@ async function getCode(){
   setStep(1);
   try{
     activeHandoffToken=crypto.randomUUID();
-    const res=await fetch(`/code?number=${encodeURIComponent(phone)}&handoff=${encodeURIComponent(activeHandoffToken)}`,{cache:'no-store'});
+    activeFormat=document.querySelector('input[name="format"]:checked')?.value==='creds'?'creds':'session';
+    const res=await fetch(`/code?number=${encodeURIComponent(phone)}&format=${activeFormat}&handoff=${encodeURIComponent(activeHandoffToken)}`,{cache:'no-store'});
     const data=await res.json();
     loading.classList.remove('show');
     btn.disabled=false;
@@ -375,8 +388,15 @@ async function pollForSession(token){
     try{
       const res=await fetch(`/code/session/${encodeURIComponent(token)}`,{cache:'no-store',credentials:'same-origin'});
       const data=await res.json();
-      if(data.status==='ready'&&typeof data.sessionId==='string'){
-        document.getElementById('sessionValue').value=data.sessionId;
+      if(data.status==='ready'&&(typeof data.sessionId==='string'||typeof data.credsJson==='string')){
+        const isCreds=typeof data.credsJson==='string';
+        document.getElementById('sessionValue').value=isCreds?data.credsJson:data.sessionId;
+        if(isCreds){
+          document.getElementById('sessionResultTitle').innerHTML='<i class="fas fa-circle-check"></i> creds.json ready';
+          document.getElementById('sessionResultCopy').textContent='Same creds.json sent to your WhatsApp as a file. Download it now and keep it private; it is available in this browser for up to 10 minutes.';
+          document.getElementById('copySessionBtn').innerHTML='<i class="fas fa-copy"></i> Copy creds.json';
+          document.getElementById('downloadCredsBtn').style.display='flex';
+        }
         document.getElementById('sessionResult').classList.add('show');
         document.getElementById('waitingBox').classList.remove('show');
         setStep(4);
@@ -399,6 +419,14 @@ async function copySessionId(){
     const field=document.getElementById('sessionValue');field.focus();field.select();
     button.innerHTML='<i class="fas fa-triangle-exclamation"></i> Select and copy';
   }
+}
+
+function downloadCreds(){
+  const value=document.getElementById('sessionValue').value;
+  if(!value)return;
+  const url=URL.createObjectURL(new Blob([value],{type:'application/json'}));
+  const a=document.createElement('a');a.href=url;a.download='creds.json';a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 
 function setStep(n){

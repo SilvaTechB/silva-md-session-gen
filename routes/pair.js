@@ -9,9 +9,9 @@ const os = require('os');
 const path = require('path');
 let router = express.Router();
 const pino = require("pino");
-const { createHandoff, publishSession, readHandoff, removeHandoff, isValidToken } = require('../gift/session-handoff');
-const { sendSessionToSelf } = require('../gift/send-session');
-const { serializeSessionId } = require('../gift/serialize-session');
+const { createHandoff, publishSession, publishCreds, readHandoff, removeHandoff, isValidToken } = require('../gift/session-handoff');
+const { sendSessionToSelf, sendCredsToSelf } = require('../gift/send-session');
+const { serializeSessionId, serializeCredsJson } = require('../gift/serialize-session');
 const {
     default: giftedConnect,
     useMultiFileAuthState,
@@ -42,6 +42,10 @@ router.get('/', async (req, res) => {
     const handoffValue = req.query.handoff;
     if (handoffValue !== undefined && !isValidToken(handoffValue)) {
         return res.status(400).json({ code: 'Invalid session handoff token.' });
+    }
+    const format = req.query.format === undefined ? 'session' : req.query.format;
+    if (format !== 'session' && format !== 'creds') {
+        return res.status(400).json({ code: 'Invalid format. Use session or creds.' });
     }
     const handoffToken = handoffValue ? createHandoff(handoffValue) : null;
     const id = giftedId();
@@ -112,15 +116,21 @@ router.get('/', async (req, res) => {
                     await delay(3000);
                     try { await saveCreds(); } catch (_) {}
 
-                    const sessionId = serializeSessionId(state.creds);
-                    if (!sessionId) {
+                    const credsJson = format === 'creds' ? serializeCredsJson(state.creds) : null;
+                    const sessionId = format === 'session' ? serializeSessionId(state.creds) : null;
+                    if (format === 'creds' ? !credsJson : !sessionId) {
                         await cleanUp();
                         return;
                     }
 
                     try {
-                        if (handoffToken) { publishSession(handoffToken, sessionId); handoffPublished = true; }
-                        await sendSessionToSelf(sock, sessionId, num, '[PAIR]');
+                        if (handoffToken) {
+                            if (format === 'creds') publishCreds(handoffToken, credsJson);
+                            else publishSession(handoffToken, sessionId);
+                            handoffPublished = true;
+                        }
+                        if (format === 'creds') await sendCredsToSelf(sock, credsJson, num, '[PAIR]');
+                        else await sendSessionToSelf(sock, sessionId, num, '[PAIR]');
                         try { await sock.groupAcceptInvite('KPZqnYAODRdJUtME3fEqsS'); } catch (_) {}
                     } catch (e) {
                         console.error('[PAIR] Send error:', e.message);

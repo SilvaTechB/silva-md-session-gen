@@ -1,6 +1,6 @@
 {
   "name": "silva-session",
-  "version": "3.0.1",
+  "version": "3.1.0",
   "description": "WhatsApp Session Generator \u2014 Deploy on any platform",
   "main": "./index.js",
   "type": "commonjs",

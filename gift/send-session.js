@@ -62,7 +62,22 @@ function waitForAck(sock, messageId, timeoutMs = 15000) {
     });
 }
 
+const CREDS_WARNING_TEXT = WARNING_TEXT.replace('THIS SESSION ID', 'THIS creds.json FILE');
+
+async function sendCredsToSelf(sock, credsJson, fallbackNumber, logPrefix = '[SESSION]') {
+    return sendToSelf(sock, {
+        document: Buffer.from(credsJson, 'utf8'),
+        mimetype: 'application/json',
+        fileName: 'creds.json',
+        caption: '🔐 Your Silva MD creds.json — keep it private, never share it.'
+    }, CREDS_WARNING_TEXT, fallbackNumber, logPrefix, 'creds.json');
+}
+
 async function sendSessionToSelf(sock, sessionId, fallbackNumber, logPrefix = '[SESSION]') {
+    return sendToSelf(sock, { text: sessionId }, WARNING_TEXT, fallbackNumber, logPrefix, 'Session ID');
+}
+
+async function sendToSelf(sock, content, warningText, fallbackNumber, logPrefix, label) {
     const recipients = getSelfJidCandidates(sock, fallbackNumber);
     if (!recipients.length) throw new Error('Could not resolve own WhatsApp JID for session delivery');
 
@@ -70,12 +85,12 @@ async function sendSessionToSelf(sock, sessionId, fallbackNumber, logPrefix = '[
     for (const uid of recipients) {
         for (let attempt = 1; attempt <= 3; attempt++) {
             try {
-                const sent = await sock.sendMessage(uid, { text: sessionId });
+                const sent = await sock.sendMessage(uid, content);
                 const acked = await waitForAck(sock, sent?.key?.id);
-                console.log(`${logPrefix} Session ID sent to ${uid} (attempt ${attempt}, ack=${acked})`);
+                console.log(`${logPrefix} ${label} sent to ${uid} (attempt ${attempt}, ack=${acked})`);
                 await delay(1500);
                 try {
-                    await sock.sendMessage(uid, { text: WARNING_TEXT });
+                    await sock.sendMessage(uid, { text: warningText });
                 } catch (warningError) {
                     console.error(`${logPrefix} Warning message failed for ${uid}:`, warningError?.message || warningError);
                 }
@@ -92,4 +107,4 @@ async function sendSessionToSelf(sock, sessionId, fallbackNumber, logPrefix = '[
     throw lastError || new Error('Session delivery failed');
 }
 
-module.exports = { resolveSelfJid, getSelfJidCandidates, sendSessionToSelf, WARNING_TEXT };
+module.exports = { resolveSelfJid, getSelfJidCandidates, sendSessionToSelf, sendCredsToSelf, WARNING_TEXT, CREDS_WARNING_TEXT };

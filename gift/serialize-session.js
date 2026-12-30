@@ -27,14 +27,20 @@ function normalizeRoutingInfo(creds) {
     delete creds.routingInfo;
 }
 
-function serializeSessionId(creds) {
+function serializeCredsJson(creds) {
     if (!creds || typeof creds !== 'object') return null;
     const copy = { ...creds };
     normalizeRoutingInfo(copy);
-    const credsJson = JSON.stringify(copy, BufferJSON.replacer);
+    const credsJson = JSON.stringify(copy, BufferJSON.replacer, 2);
     if (!credsJson || credsJson.length < 50) return null;
+    return credsJson;
+}
+
+function serializeSessionId(creds) {
+    const credsJson = serializeCredsJson(creds);
+    if (!credsJson) return null;
     const compressed = zlib.gzipSync(Buffer.from(credsJson)).toString('base64');
     return `Silva~${compressed}`;
 }
 
-module.exports = { serializeSessionId, normalizeRoutingInfo };
+module.exports = { serializeSessionId, serializeCredsJson, normalizeRoutingInfo };

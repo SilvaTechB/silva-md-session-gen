@@ -691,12 +691,17 @@ footer{
       <span class="h-green">Sessions in Seconds</span>
     </h1>
     <p class="hero-p">
-      Authenticate once, deploy anywhere. Get a gzip-compressed session ID delivered straight to your WhatsApp — compatible with Heroku, Render, Railway, Fly.io, VPS, and more.
+      Authenticate once, deploy anywhere. Get a gzip-compressed session ID or creds.json file delivered straight to your WhatsApp — compatible with Heroku, Render, Railway, Fly.io, VPS, and more.
     </p>
-    <div class="hero-btns">
-      <a class="btn-g" href="/pair"><i class="fas fa-link"></i> Pairing Code</a>
-      <a class="btn-o" href="/qr"><i class="fas fa-qrcode"></i> QR Code</a>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px" role="radiogroup" aria-label="What do you want?">
+      <label style="display:flex;gap:8px;align-items:center;padding:10px 13px;border:1px solid var(--border);border-radius:11px;cursor:pointer;font-size:.84rem;font-weight:700"><input type="radio" name="format" value="session" checked onchange="setFormat(this.value)"> Session ID</label>
+      <label style="display:flex;gap:8px;align-items:center;padding:10px 13px;border:1px solid var(--border);border-radius:11px;cursor:pointer;font-size:.84rem;font-weight:700"><input type="radio" name="format" value="creds" onchange="setFormat(this.value)"> creds.json file</label>
     </div>
+    <div class="hero-btns">
+      <a class="btn-g" id="pairLink" href="/pair"><i class="fas fa-link"></i> Pairing Code</a>
+      <a class="btn-o" id="qrLink" href="/qr"><i class="fas fa-qrcode"></i> QR Code</a>
+    </div>
+    <script>function setFormat(f){document.getElementById('pairLink').href=f==='creds'?'/pair?format=creds':'/pair';document.getElementById('qrLink').href=f==='creds'?'/qr?format=creds':'/qr';}</script>
     <div class="metrics">
       <div class="metric"><div class="metric-v">341</div><div class="metric-l">GitHub Stars</div></div>
       <div class="metric-sep"></div>

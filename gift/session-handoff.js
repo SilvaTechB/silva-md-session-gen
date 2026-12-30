@@ -11,13 +11,26 @@ function isValidToken(token) {
 
 function createHandoff(token) {
     if (!isValidToken(token)) return null;
-    pending.set(token, { sessionId: null, expiresAt: Date.now() + PENDING_TTL_MS });
+    pending.set(token, { payload: null, expiresAt: Date.now() + PENDING_TTL_MS });
     return token;
 }
 
 function publishSession(token, sessionId) {
-    if (!isValidToken(token) || typeof sessionId !== 'string' || !sessionId.startsWith('Silva~')) return;
-    pending.set(token, { sessionId, expiresAt: Date.now() + SESSION_TTL_MS });
+    publishHandoff(token, { format: 'session', sessionId });
+}
+
+function publishCreds(token, credsJson) {
+    publishHandoff(token, { format: 'creds', credsJson });
+}
+
+function publishHandoff(token, payload) {
+    if (!isValidToken(token) || !payload) return;
+    if (payload.format === 'session') {
+        if (typeof payload.sessionId !== 'string' || !payload.sessionId.startsWith('Silva~')) return;
+    } else if (payload.format === 'creds') {
+        if (typeof payload.credsJson !== 'string' || payload.credsJson.length < 50) return;
+    } else return;
+    pending.set(token, { payload, expiresAt: Date.now() + SESSION_TTL_MS });
 }
 
 function readHandoff(token) {
@@ -28,8 +41,8 @@ function readHandoff(token) {
         pending.delete(token);
         return { status: 'expired' };
     }
-    return entry.sessionId
-        ? { status: 'ready', sessionId: entry.sessionId }
+    return entry.payload
+        ? { status: 'ready', ...entry.payload }
         : { status: 'pending' };
 }
 
@@ -46,4 +59,4 @@ const cleanupTimer = setInterval(() => {
 }, 60 * 1000);
 cleanupTimer.unref();
 
-module.exports = { createHandoff, publishSession, readHandoff, removeHandoff, isValidToken };
+module.exports = { createHandoff, publishSession, publishCreds, publishHandoff, readHandoff, removeHandoff, isValidToken };
