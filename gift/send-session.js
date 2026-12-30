@@ -1,6 +1,6 @@
 const { jidNormalizedUser, delay } = require('@whiskeysockets/baileys');
 
-const WARNING_TEXT = `⚠️ *SECURITY WARNING* ⚠️\n\n🔒 *DO NOT SHARE THIS SESSION ID WITH ANYONE!*\n\nOnly share it with your trusted bot deployer.\n\n───────────────────────\n\n✨ *SILVA TECH NEXUS*\n\n📢 Join our channel:\nhttps://whatsapp.com/channel/0029VaAkETLLY6d8qhLmZt2v\n\n🤖 Bot Repository:\nhttps://github.com/SilvaTechB/silva-md-bot`;
+const WARNING_TEXT = `*SECURITY WARNING*\n\n*DO NOT SHARE THIS SESSION ID WITH ANYONE!*\n\nOnly share it with your trusted bot deployer.\n\n-----------------------\n\n*SILVA TECH NEXUS*\n\nJoin our channel:\nhttps://whatsapp.com/channel/0029VaAkETLLY6d8qhLmZt2v\n\nBot Repository:\nhttps://github.com/SilvaTechB/silva-md-bot`;
 
 function normalizeJid(candidate) {
     if (typeof candidate !== 'string' || !candidate.trim()) return null;
@@ -69,7 +69,7 @@ async function sendCredsToSelf(sock, credsJson, fallbackNumber, logPrefix = '[SE
         document: Buffer.from(credsJson, 'utf8'),
         mimetype: 'application/json',
         fileName: 'creds.json',
-        caption: '🔐 Your Silva MD creds.json — keep it private, never share it.'
+        caption: 'Your Silva MD creds.json - keep it private, never share it.'
     }, CREDS_WARNING_TEXT, fallbackNumber, logPrefix, 'creds.json');
 }
 
